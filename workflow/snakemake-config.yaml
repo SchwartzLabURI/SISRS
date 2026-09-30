@@ -1,0 +1,74 @@
+cluster:
+  sbatch:
+    partition: "${partition}"
+    mail-user: "${email}"
+    mail-type: "ALL"
+    job-name: "{rule}"
+    time: "{runtime}"
+    mem: "{mem_mb:0f}M"
+    nodes: "1"
+    ntasks_per_node: "{resources.ntasks_per_node}"
+    cpus-per-task: "{resources.cpus_per_task}"
+    output: "slurm_%x_%j.out"
+    error: "slurm_%x_%j.err"
+    array: "0-{n_species}%{array_parallelism}"
+
+config:
+  partition: "uri-cpu"
+  email: "rsschwartz@uri.edu"
+  fastqc:
+    threads: 4
+    mem_mb: 4000
+    runtime: "00:30:00"
+    array_parallelism: 4
+    resources:
+        ntasks_per_node: 4
+        cpus_per_task: 4
+  bbduk_trim:
+    threads: 4
+    mem_mb: 8000
+    runtime: "02:00:00"
+    array_parallelism: 4
+    resources:
+        ntasks_per_node: 4
+        cpus_per_task: 4
+  subset_reads:
+    genome_size: 1000000000
+    threads: 4
+    mem_mb: 8000
+    runtime: "02:00:00"
+    array_parallelism: 4
+    resources:
+        ntasks_per_node: 4
+        cpus_per_task: 4
+  ray:
+    threads: 4
+    mem_gb: 250
+    runtime: "24:00:00"
+    resources:
+        ntasks_per_node: 4
+        cpus_per_task: 4
+  align:
+    threads: 4
+    mem_gb: 250
+    runtime: "24:00:00"
+    array_parallelism: 4
+    resources:
+        ntasks_per_node: 4
+        cpus_per_task: 4
+  index:
+    threads: 4
+    mem_gb: 250
+    runtime: "24:00:00"
+    array_parallelism: 4
+    resources:
+        ntasks_per_node: 4
+        cpus_per_task: 4
+  alignment:
+    threads: 1
+    mem_gb: 1
+    runtime: "24:00:00"
+    missing: "17 18 19"
+    resources:
+        ntasks_per_node: 1
+        cpus_per_task: 1

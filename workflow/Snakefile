@@ -1,0 +1,270 @@
+configfile: "snakemake-config.yaml"
+DATA_DIR = config["data_dir"]
+SISRS_DIR = config["sisrs_dir"]
+
+from pathlib import Path
+import psutil 
+
+rule all:
+    input:
+        SISRS_DIR+"/SISRS_Run/alignment.nex"
+
+
+# Step 1: Run FastQC on Raw Reads
+rule fastqc_raw:
+    conda: "envs/01_trim.yaml"
+    input:
+        directory(DATA_DIR + "/{sp}/")
+    output:
+        directory(SISRS_DIR + "/Reads/RawReads/fastqcOutput/{sp}")
+    shell:
+        """
+        mkdir -p {output}
+        fastqc -t {config.fastqc.threads} -o {output} {input}*.fastq.gz
+        """
+
+# Step 2: Trim reads with BBDuk
+rule bbduk_trim:
+    conda: "envs/01_trim.yaml"
+    input:
+        r1 = DATA_DIR + "/{sp}/{sample}_R1.fastq.gz",
+        r2 = DATA_DIR + "/{sp}/{sample}_R2.fastq.gz"
+    output:
+        r1 = SISRS_DIR + "/Reads/TrimReads/{sp}/{sample}_R1.fastq.gz",
+        r2 = SISRS_DIR + "/Reads/TrimReads/{sp}/{sample}_R2.fastq.gz"
+    shell:
+        """
+        mkdir -p {output.r1%_R1.fastq.gz}
+        BDDUK_DIR=$(dirname $(which bbduk.sh))
+        ADAPTERS="$BDDUK_DIR/resources/adapters.fa"
+        bbduk.sh in1={input.r1} in2={input.r2} out1={output.r1} out2={output.r2} ref=$ADAPTERS t={config.bbduk_trim.threads}
+        """
+
+# Step 3: Run FastQC on Trimmed Reads
+rule fastqc_trimmed:
+    conda: "envs/01_trim.yaml"
+    input:
+        r1 = SISRS_DIR + "/Reads/TrimReads/{sp}/{sample}_R1.fastq.gz",
+        r2 = SISRS_DIR + "/Reads/TrimReads/{sp}/{sample}_R2.fastq.gz"
+    output:
+        directory(SISRS_DIR + "/Reads/TrimReads/fastqcOutput/{sp}/{sample}")
+    shell:
+        """
+        mkdir -p {output}
+        fastqc -t {config.fastqc.threads} -o {output} {input.r1} {input.r2}
+        """
+
+# Step 4: Subset reads
+rule subset_reads:
+    conda: "envs/01_trim.yaml"
+    input:
+        r1 = SISRS_DIR + "/Reads/TrimReads/{sp}/{sample}_R1.fastq.gz",
+        r2 = SISRS_DIR + "/Reads/TrimReads/{sp}/{sample}_R2.fastq.gz"
+    params:
+        # ~10x total coverage across all species: subset_size = 10 * genome_size / n_species
+        subset_size = int(10 * config.subset_reads.genome_size / config.n_species),
+        # Assume a single paired sample per species folder
+    output:
+        directory(SISRS_DIR + "/Reads/subset_reads")        
+    shell:
+        """
+        mkdir -p {output}
+        reformat.sh \
+            in={input.r1} in2={input.r2} \
+            out={output}/{sample}_R1.fastq.gz \
+            out2={output}/{sample}_R2.fastq.gz \
+            samplebasestarget={params.subset_size} \
+            ow=t
+        """
+
+# Step 5: Composite assembly
+rule composite_assembly:
+    conda: "envs/02_assemble.yaml" # <--- Loads Ray & MPI
+    input: 
+        directory(SISRS_DIR + "/Reads/subset_reads")  
+    params:
+        samples = lambda wildcards, input: " ".join(['-s '+p.name for p in Path(input).iterdir() if p.is_file() and p.match('*fastq.gz')])
+    output: 
+        directory(SISRS_DIR + "/Ray_Composite_Genome")    
+    shell:
+        """ 
+        mpirun -n {config.ray.threads} Ray -k 31 {params.samples} -o {output}
+        """
+
+# Step 6: Rearrange composite
+rule setup2:
+    conda: "envs/01_trim.yaml"
+    input:
+        directory(SISRS_DIR + "/Ray_Composite_Genome")
+    output:
+        contigs_fa = file(SISRS_DIR + "/SISRS_Run/Composite/contigs.fa"),
+        contig_lengths = file(SISRS_DIR + "/SISRS_Run/Composite/contigs_SeqLength.tsv"),
+        loclist = file(SISRS_DIR + "/SISRS_Run/Composite/contigs_LocList")
+    shell:
+        """
+        # Rename contigs fasta
+        rename.sh in={input}/Contigs.fasta out={output.contigs_fa} prefix=SISRS addprefix=t ow=t
+
+        # Create contig lengths with SISRS_ prefix
+        awk 'BEGIN{FS=OFS="\t"}{print "SISRS_"$1,$2}' {input}/ContigLengths.txt > {output.contig_lengths}
+
+        # Generate location list (contig/position) for each base
+        while IFS=$'\t' read -r contig len; do
+            for i in $(seq 1 "$len"); do
+                echo "${contig}/${i}";
+            done;
+        done < {output.contig_lengths} > {output.loclist}
+        """
+
+# Step 7: Index composite
+rule index:
+    conda: "envs/03_map.yaml" # <--- Loads Bowtie2, Samtools, & Python VCF libs
+    input: 
+        directory(SISRS_DIR + "/SISRS_Run/Composite")
+    output:
+        bt2 = expand(SISRS_DIR + "/SISRS_Run/Composite/contigs.{i}.bt2", i=range(1, 5)),
+        fai = SISRS_DIR + "/SISRS_Run/Composite/contigs.fa.fai"
+    shell:
+        """
+        bowtie2-build {input}/contigs.fa {input}/contigs -p {config.index.threads}
+        samtools faidx {input}/contigs.fa
+        """
+    
+# Step 8: Align Species
+rule align_species:
+    conda: "envs/03_map.yaml"  # loads Bowtie2, Samtools, & Python VCF libs
+    input:
+        bt2 = expand(SISRS_DIR + "/SISRS_Run/Composite/contigs.{i}.bt2", i=range(1, 5)),
+        trim_dir = directory(SISRS_DIR + "/Reads/TrimReads/{sp}/"),
+        contig_dir = directory(SISRS_DIR + "/SISRS_Run/Composite")
+    params:
+        # comma‑separated list of FASTQ files in the trimmed reads directory
+        fastqs = lambda wildcards, input: ",".join(
+            str(p) for p in Path(input.trim_dir).glob("*.fastq.gz")
+        )
+    output:
+        file("{SISRS_DIR}/SISRS_Run/{sp}/{sp}.sam")
+    shell:
+        """
+        bowtie2 -p {config.align.threads} -N 1 --local \
+            -x {input.contig_dir}/contigs \
+            -U {params.fastqs} \
+            -S {output}
+        """
+        
+# Step 9: sorted bam
+rule sam_to_sorted_bam:
+    conda: "envs/03_map.yaml"  # samtools is in this env
+    input:
+        file("{SISRS_DIR}/SISRS_Run/{sp}/{sp}.sam")
+    params:
+        mem = f"{int(0.8 * psutil.virtual_memory().total / config.align.threads / (1024**3))}G"
+    output:
+        bam = "{SISRS_DIR}/SISRS_Run/{sp}/{sp}.sorted.bam",
+        bai = "{SISRS_DIR}/SISRS_Run/{sp}/{sp}.sorted.bam.bai"
+    shell:
+        """
+        samtools view -@ {config.align.threads} -F 4 -e mapq >= 13 -bS {input} |
+        samtools sort -@ {config.align.threads} -m {params.mem} -o {output.bam}
+        samtools index {output.bam}
+        """
+
+# Step 10: pileup
+rule pileup1:
+    conda: "envs/03_map.yaml"  # samtools is in this env
+    input:
+        contigs = file("{SISRS_DIR}/SISRS_Run/Composite/contigs.fa"),
+        bam = file("{SISRS_DIR}/SISRS_Run/{sp}/{sp}.sorted.bam")
+    output:
+        file("{SISRS_DIR}/SISRS_Run/{sp}/{sp}.pileups")
+    shell:
+        """
+        samtools mpileup -f {input.contigs} {input.bam} > {output}
+        """
+
+# Step 11: Species genome
+rule sp_genome:
+    conda: "envs/03_map.yaml"  # samtools is in this env
+    input:
+        f = directory("{SISRS_DIR}/SISRS_Run/{sp}"),
+        contigs = file("{SISRS_DIR}/SISRS_Run/Composite/contigs.fa"),
+        pileup = file("{SISRS_DIR}/SISRS_Run/{sp}/{sp}.pileups")
+    output:
+        file(SISRS_DIR + "/SISRS_Run/{sp}/contigs.fa")
+    run:
+        from scripts.specific_genome import getbases_main
+        getbases_main(input.f, input.contigs)
+
+# Step 12: Realign
+rule align_species2:
+    conda: "envs/03_map.yaml"  # loads Bowtie2, Samtools, & Python VCF libs
+    input:
+        trim_dir = directory(SISRS_DIR + "/Reads/TrimReads/{sp}/"),
+        contigs = file(SISRS_DIR + "/SISRS_Run/{sp}/contigs.fa"),
+        sp_dir = directory(SISRS_DIR + "/SISRS_Run/{sp}/")
+    params:
+        # comma‑separated list of FASTQ files in the trimmed reads directory
+        fastqs = lambda wildcards, input: ",".join(
+            str(p) for p in Path(input.trim_dir).glob("*.fastq.gz")
+        )
+    output:
+        sam = "{SISRS_DIR}/SISRS_Run/{sp}/{sp}.sam"
+    shell:
+        """
+        samtools faidx {input.contigs}
+        bowtie2 -p {config.align.threads} -N 1 --local \
+            -x {input.sp_dir}/contigs \
+            -U {params.fastqs} \
+            -S {output.sam}
+        """
+
+# Step 14: Sort again
+rule sam_to_sorted_bam2:
+    conda: "envs/03_map.yaml"  # samtools is in this env
+    input:
+        sam = "{SISRS_DIR}/SISRS_Run/{sp}/{sp}.sam",
+        contigs = file(SISRS_DIR + "/SISRS_Run/{sp}/contigs.fa")
+    params:
+        mem = f"{int(0.8 * psutil.virtual_memory().total / config.align.threads / (1024**3))}G"
+    output:
+        bam = "{SISRS_DIR}/SISRS_Run/{sp}/{sp}.sorted.bam",
+        bai = "{SISRS_DIR}/SISRS_Run/{sp}/{sp}.sorted.bam.bai",
+        flag = "{SISRS_DIR}/SISRS_Run/{sp}/second_bam_completed"
+    shell:
+        """
+        samtools view -@ {config.align.threads} -F 4 -e mapq >= 13 -bS {input.sam} |
+        samtools sort -@ {config.align.threads} -m {params.mem} -o {output.bam}
+        samtools index {output.bam}
+        touch {output.flag}
+        """
+
+# Step 15: pileup again
+rule pileup2:
+    conda: "envs/03_map.yaml"  # samtools is in this env
+    input:
+        contigs = file(SISRS_DIR + "/SISRS_Run/{sp}/contigs.fa"),
+        bam = "{SISRS_DIR}/SISRS_Run/{sp}/{sp}.sorted.bam",
+        flag = "{SISRS_DIR}/SISRS_Run/{sp}/second_bam_completed"
+    output:
+        outpile = file("{SISRS_DIR}/SISRS_Run/{sp}/{sp}.pileups"),
+        flag = "{SISRS_DIR}/SISRS_Run/{sp}/second_pileup_completed"
+    shell:
+        """
+        samtools mpileup -f {input.contigs} {input.bam} > {output.outpile}
+        touch {output.flag}
+        """
+
+# Step 16: Output alignment
+rule alignment:
+    conda: "envs/04_filter.yaml"  
+    input:
+        contigs = file(SISRS_DIR + "/SISRS_Run/{sp}/contigs.fa"),
+        pileups = file("{SISRS_DIR}/SISRS_Run/{sp}/{sp}.pileups"),
+        flag = SISRS_DIR + "/SISRS_Run/{sp}/second_pileup_completed"
+    params:
+        missing = config["alignment"]["missing"]
+    output:
+        file("{SISRS_DIR}/SISRS_Run/alignment.nex")
+    run:
+        from sisrs_07_output_sisrs import *
+        run7(DATA_DIR, params.missing)

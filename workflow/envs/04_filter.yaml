@@ -1,0 +1,11 @@
+name: sisrs_filter
+channels:
+  - bioconda
+  - conda-forge
+dependencies:
+  - python=3.12
+  - numpy
+  - pandas
+  - biopython
+  - mafft=7.505
+  - blast=2.15.0
