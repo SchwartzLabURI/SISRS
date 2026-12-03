@@ -16,13 +16,10 @@ def count_snps(fa, aligned_contigs2, outf):
             for i in range(alignment.get_alignment_length()):
                 site = list(alignment[:, i]) #get site for all spp
                 site = [s for s in site if s in ['a', 'c', 'g', 't']] #remove gaps
-                if len(site) > 3: #present in 4 spp
-                    if len(list(set(site))) > 1: #variation (although singletons allowed)
-                        numsnps += 1
-                        if Counter(site).most_common(2)[1][1] > 1: # the number of times the second-most common item is found
-                            num_pi_sites += 1 #only keeping non-singletons
-                            contig_num_pi_sites += 1
-                            #print("".join(site))
+                if len(site) > 3 and len(list(set(site))) > 1 and Counter(site).most_common(2)[1][1] > 1:
+                    numsnps += 1
+                    num_pi_sites += 1
+                    contig_num_pi_sites += 1
             num_pi_sites_dict[record.id] = contig_num_pi_sites
     print(num_pi_sites)
 

@@ -41,7 +41,7 @@ def getallbases(path,contig_dir,minread,thresh):
 
     basePath=os.path.dirname(path)
 
-    assert len(glob.glob1(path,"*.pileups"))==1,'More than one pileup file in'+path
+    #assert len(glob.glob1(path,"*_sp.pileups"))==1,'More than one pileup2 file in'+path
 
     speciesDict={}
 
@@ -49,7 +49,7 @@ def getallbases(path,contig_dir,minread,thresh):
     threshPenalty=0
     bothPenalty=0
 
-    with open (path+'/'+os.path.basename(path)+'.pileups',"r") as filein:
+    with open (path+'/'+os.path.basename(path)+'_sp.pileups',"r") as filein:
         for line in iter(filein):
             splitline=line.split()
             if len(splitline)>4 and int(splitline[3])>0:
