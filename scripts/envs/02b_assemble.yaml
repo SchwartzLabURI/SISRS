@@ -1,0 +1,9 @@
+name: sisrs_assemble2
+channels:
+  - bioconda
+  - conda-forge
+dependencies:
+  - python=3.12
+  - psutil            # Kept in case Ray resource wrappers need it
+  - megahit
+

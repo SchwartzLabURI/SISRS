@@ -1,0 +1,8 @@
+name: sisrs_trim
+channels:
+  - bioconda
+  - conda-forge
+dependencies:
+  - fastqc=0.11.9
+  - bbmap=39.01
+

@@ -1,0 +1,10 @@
+input_dir: "/scratch4/workspace/rsschwartz_uri_edu-shared-squid/fakeraw"
+genome_size: 6000000000 #used to assemble the composite genome - can be approximate
+output_dir: "/scratch4/workspace/rsschwartz_uri_edu-shared-squid/contaminated_squid_megahit" 
+minread: 3 #set to number of reads in the pileup required to call a base 
+threshold: 0.95 #the threshold [<=1] for the proportion of sites required to be the same to call a site
+missing:
+  - 21
+  - 18
+  - 19
+  - 20

@@ -1,0 +1,12 @@
+name: sisrs_genome
+channels:
+  - bioconda
+  - conda-forge
+dependencies:
+  - python=3.12
+  - numpy
+  - pandas
+  - biopython
+  - pyvcf3
+  - cyvcf2
+

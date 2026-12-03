@@ -1,0 +1,63 @@
+executor: slurm
+jobs: 40
+
+default-resources:
+  slurm_account: 'pi_rsschwartz_uri_edu'
+  slurm_partition: 'uri-cpu'
+  slurm_extra: "'--mail-user=rsschwartz@uri.edu --mail-type=ALL'"
+
+set-threads:
+  sam_to_sorted_bam: 30 #this is the num cpus and is accessed with {threads}
+  align_species: 30
+  align_species2: 30
+  composite_assembly: 40
+  
+set-resources:
+  quality_control:
+    runtime: attempt * 60
+    mem_mb: attempt * 4000  # Multiplies memory limit if the job retries
+  bbduk_trim:
+    runtime: attempt * 60
+    mem_mb: attempt * 10000  # Multiplies memory limit if the job retries
+  subset_reads:
+    runtime: attempt * 60
+    mem_mb: attempt * 4000
+  composite_assembly:
+    runtime: 7200
+    #nodes: 1
+    #tasks: 40
+    #cpus_per_task: 1
+    mem_mb: attempt * 200000 #mem_mb_per_cpu: 10000
+  setup2:
+    runtime: attempt * 60
+    mem_mb: attempt * 2000
+  index:
+    runtime: attempt * 60
+    mem_mb: attempt * 2000
+  align_species:
+    runtime: 720
+    mem_mb: attempt * 10000
+  align_species2:
+    runtime: 720
+    mem_mb: attempt * 10000
+  sam_to_sorted_bam:
+    runtime: 300
+    mem_mb: attempt * 10000
+  sam_to_sorted_bam2:
+    runtime: 300
+    mem_mb: attempt * 10000
+  pileup1:
+    runtime: 600
+    mem_mb: attempt * 10000
+  pileup2:
+    runtime: 600
+    mem_mb: attempt * 10000
+  get_bases:
+    runtime: 600
+    mem_mb: attempt * 4000
+  sp_genome:
+    runtime: 300
+    mem_mb: attempt * 10000
+  alignment:
+    runtime: 600
+    mem_mb: attempt * 20000

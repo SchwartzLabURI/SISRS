@@ -1,0 +1,9 @@
+name: sisrs_map
+channels:
+  - bioconda
+  - conda-forge
+dependencies:
+  - samtools=1.14
+  - bowtie2=2.4.5
+  - bcftools=1.17
+
