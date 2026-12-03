@@ -14,9 +14,10 @@ module load BLAST+/2.15.0-gompi-2023a
 module load conda/latest
 conda activate sisrs
 
-DIR=../../Johnson_Lagomarsino.NovaSeq12
+DIR=../../Johnson_Lagomarsino.NovaSeq12 #CHANGE
+TARGETS=      #CHANGE
 
-cat /project/pi_rsschwartz_uri_edu/andromeda_transfer/rachel/Campanulaceae_markers/SISRS_Run/contigs_for_probes_10_alignment_pi_locs_m10.txt_2.fa.fasta /project/pi_rsschwartz_uri_edu/cbreusing/Campanulaceae_paralog_analysis/Angiosperm353/HybPiper/All/CAMP/without_internal_stop_codons/Campanulaceae353_fixed.fasta > ${DIR}/all_contigs.fasta
+mkdir -p ${DIR}/Ray_Composite_Genome
+cp $TARGETS ${DIR}/Ray_Composite_Genome/Contigs.fasta
 
-python 04_get_targets.py
 python generate_loclist_for_contigs.py
