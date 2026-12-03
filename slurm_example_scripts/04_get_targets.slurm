@@ -20,4 +20,4 @@ TARGETS=      #CHANGE
 mkdir -p ${DIR}/Ray_Composite_Genome
 cp $TARGETS ${DIR}/Ray_Composite_Genome/Contigs.fasta
 
-python generate_loclist_for_contigs.py
+python generate_loclist_for_contigs.py ${DIR}/Ray_Composite_Genome
